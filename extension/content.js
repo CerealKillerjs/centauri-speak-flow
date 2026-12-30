@@ -6,11 +6,14 @@
 
   const DEFAULT_SETTINGS = {
     fallbackLanguage: "en",
+    myLanguage: (navigator.language || "en").split("-")[0],
+    translateIncoming: true,
     translateOnEnter: false,
     enabled: true
   };
   let settings = { ...DEFAULT_SETTINGS };
   let disabledChats = {}; // chats where the translator is off: { chatKey: true }
+  let incomingChats = {}; // per-chat override of "translate received messages": { chatKey: true | false }
   let autoChats = {}; // per-chat override of "translate on Enter": { chatKey: true | false }
   let pinnedLanguages = {}; // language chosen by hand per chat: { chatKey: "fr" }
   const detectedByChat = new Map(); // chatKey -> { language, fingerprint }
@@ -40,7 +43,7 @@
       input: '.chat-input .input-message-input[contenteditable="true"]:not(.i-fake), #editable-message-text',
       title: ".chat-info .peer-title, .MiddleHeader .fullName, .MiddleHeader .title h3",
       incoming: ".bubbles .bubble.is-in, .messages-container .Message:not(.own)",
-      messageText: ".translatable-message, .message, .text-content",
+      messageText: ".translatable-message, .text-content, .message",
       send: [".chat-input .btn-send", ".Composer button.send", "#message-compose button.send"],
       // The attach and emoji buttons sit on top of the message field, so the button goes
       // outside it, right before the round send button.
@@ -68,8 +71,9 @@
 
   // ---------- Settings ----------
   chrome.storage.sync.get(DEFAULT_SETTINGS, (r) => { settings = { ...DEFAULT_SETTINGS, ...r }; ensureButton(); });
-  chrome.storage.local.get({ pinnedLanguages: {}, disabledChats: {}, autoChats: {} }, (r) => {
+  chrome.storage.local.get({ pinnedLanguages: {}, disabledChats: {}, autoChats: {}, incomingChats: {} }, (r) => {
     autoChats = r.autoChats || {};
+    incomingChats = r.incomingChats || {};
     pinnedLanguages = r.pinnedLanguages || {};
     disabledChats = r.disabledChats || {};
     refreshButton();
@@ -77,10 +81,14 @@
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "sync") for (const k in changes) settings[k] = changes[k].newValue;
     if (area === "local" && changes.pinnedLanguages) pinnedLanguages = changes.pinnedLanguages.newValue || {};
+    if (area === "local" && changes.incomingChats) incomingChats = changes.incomingChats.newValue || {};
+    if (area === "sync" && (changes.myLanguage || changes.translateIncoming)) clearIncoming();
+    if (area === "local" && changes.incomingChats) clearIncoming();
     if (area === "local" && changes.autoChats) autoChats = changes.autoChats.newValue || {};
     if (area === "local" && changes.disabledChats) disabledChats = changes.disabledChats.newValue || {};
     ensureButton();
     refreshButton();
+    scheduleIncoming();
   });
 
   // ---------- Helpers ----------
@@ -184,13 +192,27 @@
   }
 
   // ---------- Conversation language ----------
+  // Text element of a message. Selectors are tried in order (most specific first).
+  function messageTextElement(m) {
+    for (const sel of site.messageText.split(",")) {
+      const all = m.querySelectorAll(sel.trim());
+      if (all.length) return all[site.useLastText ? all.length - 1 : 0];
+    }
+    return null;
+  }
+
+  function messageTextOf(t) {
+    const clone = t.cloneNode(true);
+    clone.querySelectorAll(".sf-incoming, .time, .time-inner, .reactions, time").forEach((n) => n.remove());
+    return normalize(textOf(clone) || clone.textContent);
+  }
+
   function receivedTexts() {
     const messages = Array.from(document.querySelectorAll(site.incoming)).slice(-25);
     const texts = [];
     for (const m of messages) {
-      const all = m.querySelectorAll(site.messageText);
-      const t = all.length ? all[site.useLastText ? all.length - 1 : 0] : null;
-      const s = t ? normalize(textOf(t) || t.textContent) : "";
+      const t = messageTextElement(m);
+      const s = t ? messageTextOf(t) : "";
       if (s && /\p{L}{2,}/u.test(s) && !ownTexts.has(s)) texts.push(s);
     }
     return texts.slice(-12);
@@ -291,6 +313,74 @@
     const ok = await translateInput({ beforeSend: true });
     if (ok) { last = null; pressSend(); }
   }, true);
+
+  // ---------- Translations of received messages ----------
+  // Shows, inside each of the last 15 received bubbles, the translation into your language.
+  const INCOMING_LIMIT = 15;
+  const incomingCache = new Map(); // "lang|text" -> { translated, detected } | { same: true } | Promise
+  let incomingTimer = null;
+  let incomingPaused = false; // set after an error (e.g. rate limit) until the chat changes
+
+  function incomingOn() {
+    if (!isActiveHere()) return false;
+    const k = chatKey();
+    if (k && typeof incomingChats[k] === "boolean") return incomingChats[k];
+    return settings.translateIncoming !== false;
+  }
+
+  function clearIncoming() {
+    document.querySelectorAll(".sf-incoming").forEach((n) => n.remove());
+  }
+
+  function scheduleIncoming() {
+    clearTimeout(incomingTimer);
+    incomingTimer = setTimeout(translateIncoming, 500);
+  }
+
+  async function translateIncoming() {
+    if (!incomingOn()) { clearIncoming(); return; }
+    if (incomingPaused) return;
+    const target = settings.myLanguage || "en";
+    const messages = Array.from(document.querySelectorAll(site.incoming)).slice(-INCOMING_LIMIT);
+    for (const m of messages) {
+      const t = messageTextElement(m);
+      if (!t) continue;
+      const text = messageTextOf(t);
+      if (!text || !/\p{L}{2,}/u.test(text) || ownTexts.has(text)) continue;
+      const shown = t.nextElementSibling && t.nextElementSibling.classList.contains("sf-incoming") ? t.nextElementSibling : null;
+      if (shown && shown.dataset.source === text) continue;
+      if (shown) shown.remove();
+      const key = target + "|" + text;
+      let entry = incomingCache.get(key);
+      if (!entry) {
+        entry = askBackground({ type: "translate", text, target })
+          .then((r) => (r.detected && sfSameLanguage(r.detected, target)) || normalize(r.text) === text
+            ? { same: true } : { translated: r.text, detected: r.detected });
+        incomingCache.set(key, entry);
+      }
+      let result;
+      try {
+        result = await entry;
+      } catch (e) {
+        incomingCache.delete(key);
+        incomingPaused = true;
+        toast("Could not translate received messages: " + e.message);
+        return;
+      }
+      incomingCache.set(key, result);
+      if (result.same || !document.contains(t)) continue;
+      if (t.nextElementSibling && t.nextElementSibling.classList.contains("sf-incoming")) continue;
+      const box = document.createElement("div");
+      box.className = "sf-incoming";
+      box.dataset.source = text;
+      box.innerHTML = `<span class="sf-incoming-label">${escapeHtml(sfLanguageName(result.detected) || "Translated")} → ${escapeHtml(sfLanguageName(target))}</span>`;
+      const body = document.createElement("div");
+      body.className = "sf-incoming-text";
+      body.textContent = result.translated;
+      box.appendChild(body);
+      t.insertAdjacentElement("afterend", box);
+    }
+  }
 
   // ---------- UI ----------
   const ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12.87 15.07l-2.54-2.51.03-.03A17.52 17.52 0 0014.07 6H17V4h-7V2H8v2H1v2h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11.76-2.04zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2l-4.5-12zm-2.62 7l1.62-4.33L19.12 17h-3.24z"/></svg>';
@@ -405,7 +495,8 @@
     const options = [["", "Automatic" + (detected ? ` (detected: ${sfLanguageName(detected.language)})` : "")]].concat(SF_LANGUAGES);
     menu.innerHTML =
       (key ? `<button type="button" data-toggle="1" class="sf-menu-toggle">${off ? "Turn on translator in this chat" : "Turn off translator in this chat"}</button>` +
-        (off ? "" : `<button type="button" data-auto="1" class="sf-menu-toggle sf-check${autoOnEnter() ? " sf-checked" : ""}">Auto-translate on Enter</button>`) +
+        (off ? "" : `<button type="button" data-auto="1" class="sf-menu-toggle sf-check${autoOnEnter() ? " sf-checked" : ""}">Auto-translate on Enter</button>` +
+          `<button type="button" data-incoming="1" class="sf-menu-toggle sf-check${incomingOn() ? " sf-checked" : ""}">Translate received messages</button>`) +
         "<hr>" : "") +
       `<div class="sf-menu-title">Language for ${key ? "“" + escapeHtml(chatName()) + "”" : "this chat"}</div>` +
       options.map(([c, n]) => `<button type="button" data-lang="${c}" class="${(pinned || "") === c ? "sf-active" : ""}">${escapeHtml(n)}</button>`).join("");
@@ -418,6 +509,7 @@
         chrome.storage.local.set({ disabledChats: next });
         closeMenu();
         refreshButton();
+        if (next[key]) clearIncoming(); else scheduleIncoming();
         return;
       }
       if (e.target.closest("button[data-auto]")) {
@@ -430,6 +522,16 @@
         closeMenu();
         refreshButton();
         toast(value ? "Auto-translate on Enter is on in this chat." : "Auto-translate on Enter is off in this chat.");
+        return;
+      }
+      if (e.target.closest("button[data-incoming]")) {
+        const next = { ...incomingChats };
+        const value = !incomingOn();
+        if (value === (settings.translateIncoming !== false)) delete next[key]; else next[key] = value;
+        incomingChats = next;
+        chrome.storage.local.set({ incomingChats: next });
+        closeMenu();
+        if (!value) clearIncoming(); else scheduleIncoming();
         return;
       }
       const b = e.target.closest("button[data-lang]");
@@ -488,7 +590,8 @@
       scheduled = false;
       ensureButton();
       const k = chatKey();
-      if (k !== currentChat) { currentChat = k; last = null; closeMenu(); refreshButton(); }
+      if (k !== currentChat) { currentChat = k; last = null; incomingPaused = false; closeMenu(); refreshButton(); }
+      scheduleIncoming();
     }, 250);
   }).observe(document.body, { childList: true, subtree: true });
   ensureButton();

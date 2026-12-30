@@ -61,3 +61,10 @@ html.sf-site-discord .sf-button { width: 32px; height: 32px; color: var(--intera
 html.sf-site-discord .sf-button:hover { color: var(--interactive-hover, #dbdee1); background: transparent; }
 html.sf-site-discord .sf-badge { bottom: -2px; right: -4px; background: #23a55a; }
 html.sf-site-discord .sf-badge.sf-pinned { background: #7c5cff; }
+
+/* Translation of a received message, shown under the original inside the bubble */
+.sf-incoming { margin: 4px 0 2px; padding: 4px 0 0 8px; border-left: 3px solid #00a884; font-size: .95em; line-height: 1.35; white-space: pre-wrap; word-break: break-word; }
+.sf-incoming-label { display: block; font-size: 11px; font-weight: 600; opacity: .65; margin-bottom: 1px; }
+.sf-incoming-text { font-style: italic; opacity: .9; }
+html.sf-site-telegram .sf-incoming { border-left-color: var(--primary-color, #3390ec); }
+html.sf-site-discord .sf-incoming { border-left-color: #5865f2; }

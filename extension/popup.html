@@ -33,6 +33,18 @@
     </div>
   </div>
 
+  <label for="myLanguage">My language</label>
+  <select id="myLanguage"></select>
+  <p class="help">Received messages are translated into this language. Messages already in it are left alone.</p>
+
+  <div class="row">
+    <input type="checkbox" id="translateIncoming">
+    <div>
+      <label for="translateIncoming">Translate received messages</label>
+      <p class="help">Shows the translation of the last 15 received messages under the original, inside the same bubble. Each chat can override this from the right-click menu.</p>
+    </div>
+  </div>
+
   <label for="fallbackLanguage">Language when no messages were received yet</label>
   <select id="fallbackLanguage"></select>
   <p class="help">Each chat's language is detected from the latest messages sent to you.</p>
@@ -58,7 +70,7 @@
 
   <div class="chats">
     <strong>Chats with their own settings</strong>
-    <p class="help">Pinned language, translator off or auto-translate on Enter. Change them by right-clicking the button in the chat.</p>
+    <p class="help">Pinned language, translator off, auto-translate on Enter or received-message translation. Change them by right-clicking the button in the chat.</p>
     <ul id="list"></ul>
   </div>
 
