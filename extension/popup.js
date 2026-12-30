@@ -80,3 +80,18 @@ provider.addEventListener("change", () => {
 deeplKey.addEventListener("change", () => chrome.storage.local.set({ deeplKey: deeplKey.value.trim() }, showSaved));
 myLanguage.addEventListener("change", () => chrome.storage.sync.set({ myLanguage: myLanguage.value }, showSaved));
 translateIncoming.addEventListener("change", () => chrome.storage.sync.set({ translateIncoming: translateIncoming.checked }, showSaved));
+
+// Asks the content script of the active tab for a report (counts only, no message text).
+$("diag").addEventListener("click", async () => {
+  const out = $("diagOut");
+  out.hidden = false;
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const report = await chrome.tabs.sendMessage(tab.id, { type: "diagnostics" });
+    const text = JSON.stringify(report, null, 1);
+    out.textContent = text;
+    try { await navigator.clipboard.writeText(text); $("saved").textContent = "Copied to clipboard"; } catch (_) { $("saved").textContent = "Select the text above to copy it"; }
+  } catch (e) {
+    out.textContent = "Open WhatsApp Web, Telegram Web or Discord in this tab first (and reload it after updating the extension).";
+  }
+});

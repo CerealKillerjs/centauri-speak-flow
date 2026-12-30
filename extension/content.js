@@ -16,7 +16,6 @@
   let incomingChats = {}; // per-chat override of "translate received messages": { chatKey: true | false }
   let autoChats = {}; // per-chat override of "translate on Enter": { chatKey: true | false }
   let pinnedLanguages = {}; // language chosen by hand per chat: { chatKey: "fr" }
-  const detectedByChat = new Map(); // chatKey -> { language, fingerprint }
   let last = null; // { original, translated } to support undo
   let busy = false;
   let bypassInterceptor = false;
@@ -28,9 +27,11 @@
       name: "WhatsApp",
       composer: "#main footer",
       input: '#main footer div[contenteditable="true"]',
-      title: '#main header span[title], #main header span[dir="auto"]',
-      incoming: "#main .message-in",
-      messageText: "[data-pre-plain-text], span.selectable-text",
+      // Tried in order. Dec 2026 HTML uses data-testid; older versions only spans.
+      title: '#main [data-testid="conversation-info-header-chat-title"], #main header span[dir="auto"][title], #main header span[dir="auto"]',
+      collect: collectWhatsApp,
+      messageText: 'span.selectable-text, [data-testid="selectable-text"], [data-pre-plain-text]',
+      quote: '[data-testid="quoted-message"], .quoted-mention, [aria-label="Quoted message"]',
       send: [
         'footer button[aria-label="Send"]', 'footer button[aria-label="Enviar"]',
         'footer [data-icon="send"]', 'footer [data-icon="wds-ic-send-filled"]', 'footer [data-testid="send"]'
@@ -44,6 +45,7 @@
       title: ".chat-info .peer-title, .MiddleHeader .fullName, .MiddleHeader .title h3",
       incoming: ".bubbles .bubble.is-in, .messages-container .Message:not(.own)",
       messageText: ".translatable-message, .text-content, .message",
+      quote: ".reply, .EmbeddedMessage",
       send: [".chat-input .btn-send", ".Composer button.send", "#message-compose button.send"],
       // The attach and emoji buttons sit on top of the message field, so the button goes
       // outside it, right before the round send button.
@@ -56,6 +58,7 @@
       // Discord does not mark your own messages: texts written through this extension are skipped.
       incoming: 'li[id^="chat-messages-"]',
       messageText: '[id^="message-content-"]',
+      quote: '[id^="message-reply-context-"], [class*="repliedMessage"]',
       useLastText: true, // the first match can be the quote of a reply
       titleFromDocument: true,
       selectionDelay: 160, // Slate syncs the DOM selection on a ~100 ms throttle
@@ -68,6 +71,49 @@
     : SITES.discord;
   document.documentElement.classList.add("sf-site-" + site.name.toLowerCase());
   const ownTexts = new Set(); // texts written by us, never treated as "received"
+
+  // WhatsApp: every message row, marked as incoming or outgoing.
+  // Dec 2026: [role="row"] > div[data-testid="conv-msg-<id>"][data-id="<id>"], with no in/out class.
+  // Older: data-id="true_<chat>_<id>" (sent) / "false_…" (received) and .message-in / .message-out.
+  function collectWhatsApp() {
+    const main = document.querySelector("#main");
+    if (!main) return [];
+    let rows = Array.from(main.querySelectorAll('[data-testid^="conv-msg-"], [data-id^="true_"], [data-id^="false_"], [role="row"] > [data-id]'));
+    if (!rows.length) rows = Array.from(main.querySelectorAll(".message-in, .message-out"));
+    const set = new Set(rows);
+    rows = rows.filter((r) => { for (let p = r.parentElement; p && p !== main; p = p.parentElement) if (set.has(p)) return false; return true; });
+    const list = main.querySelector('[data-testid="conversation-panel-messages"]') || main;
+    return rows.map((el) => ({ el, incoming: !whatsAppIsOutgoing(el, list) }));
+  }
+
+  function iconNames(el) {
+    const out = [];
+    el.querySelectorAll("[data-icon]").forEach((n) => out.push(n.getAttribute("data-icon")));
+    el.querySelectorAll("svg > title").forEach((n) => out.push(n.textContent || ""));
+    return out.join(" ").toLowerCase();
+  }
+
+  function whatsAppIsOutgoing(el, list) {
+    const id = el.getAttribute("data-id") || "";
+    if (id.startsWith("true_")) return true;
+    if (id.startsWith("false_")) return false;
+    if (el.matches(".message-out") || el.querySelector(".message-out")) return true;
+    if (el.matches(".message-in") || el.querySelector(".message-in")) return false;
+    // Accessible author label: "You:" / "Tú:" on your own bubbles.
+    for (const s of el.querySelectorAll("span[aria-label]")) {
+      const l = (s.getAttribute("aria-label") || "").trim();
+      if (!/:$/.test(l) || s.closest(site.quote)) continue;
+      return /^(t[uú]|you|vous|du|tu|voc[eê])\s*:$/i.test(l);
+    }
+    const icons = iconNames(el);
+    if (/tail-out|msg-dblcheck|msg-check|wds-ic-read|ic-done|msg-time/.test(icons)) return true;
+    if (/tail-in/.test(icons)) return false;
+    // Last resort: your own bubbles are on the right.
+    const b = el.querySelector('[data-testid="msg-container"]') || el.firstElementChild || el;
+    const br = b.getBoundingClientRect(), lr = list.getBoundingClientRect();
+    if (!br.width || !lr.width) return false;
+    return (br.left + br.right) / 2 > (lr.left + lr.right) / 2;
+  }
 
   // ---------- Settings ----------
   chrome.storage.sync.get(DEFAULT_SETTINGS, (r) => { settings = { ...DEFAULT_SETTINGS, ...r }; ensureButton(); });
@@ -123,8 +169,11 @@
       name = document.title.replace(/^\(\d+\)\s*/, "").split("|").map((x) => x.trim())
         .filter((x) => x && !/^discord$/i.test(x)).join(" · ").replace(/\s*-\s*Discord$/i, "");
     } else {
-      const el = document.querySelector(site.title);
-      name = el ? (el.getAttribute("title") || el.textContent || "").trim() : "";
+      for (const sel of site.title.split(/,(?![^\[]*\])/)) {
+        const el = document.querySelector(sel.trim());
+        name = el ? (el.getAttribute("title") || el.textContent || "").trim() : "";
+        if (name) break;
+      }
     }
     return name ? site.name + " · " + name : "";
   }
@@ -191,11 +240,11 @@
     return normalize(textOf(el)) === normalize(text);
   }
 
-  // ---------- Conversation language ----------
-  // Text element of a message. Selectors are tried in order (most specific first).
+  // ---------- Reading messages ----------
+  // Text element of a message (outside any quoted reply). Selectors are tried in order.
   function messageTextElement(m) {
-    for (const sel of site.messageText.split(",")) {
-      const all = m.querySelectorAll(sel.trim());
+    for (const sel of site.messageText.split(/,(?![^\[]*\])/)) {
+      const all = Array.from(m.querySelectorAll(sel.trim())).filter((n) => !(site.quote && n.closest(site.quote)) && !n.closest(".sf-incoming"));
       if (all.length) return all[site.useLastText ? all.length - 1 : 0];
     }
     return null;
@@ -207,30 +256,73 @@
     return normalize(textOf(clone) || clone.textContent);
   }
 
-  function receivedTexts() {
-    const messages = Array.from(document.querySelectorAll(site.incoming)).slice(-25);
-    const texts = [];
-    for (const m of messages) {
-      const t = messageTextElement(m);
-      const s = t ? messageTextOf(t) : "";
-      if (s && /\p{L}{2,}/u.test(s) && !ownTexts.has(s)) texts.push(s);
+  // Messages of the open chat, oldest first: [{ el, textEl, text, incoming }]
+  function collectMessages() {
+    const rows = site.collect ? site.collect()
+      : Array.from(document.querySelectorAll(site.incoming)).map((el) => ({ el, incoming: true }));
+    const out = [];
+    for (const r of rows) {
+      const textEl = messageTextElement(r.el);
+      if (!textEl) continue;
+      const text = messageTextOf(textEl);
+      if (!text || !/\p{L}{2,}/u.test(text)) continue;
+      out.push({ ...r, textEl, text, incoming: r.incoming && !ownTexts.has(text) });
     }
-    return texts.slice(-12);
+    return out;
   }
 
+  function receivedMessages(limit) {
+    return collectMessages().filter((m) => m.incoming).slice(-limit);
+  }
+
+  // ---------- Message analysis (language + translation into my language) ----------
+  // One request translates a whole batch of messages into my language and also tells
+  // the language of each one. Results are cached per text for the whole page session.
+  const analysis = new Map(); // "target|text" -> Promise<{ translated, detected }>
+  let analysisError = null;
+  let pausedUntil = 0;
+
+  function analyze(texts, target) {
+    const missing = texts.filter((t) => !analysis.has(target + "|" + t));
+    for (let i = 0; i < missing.length;) {
+      const batch = [];
+      let size = 0;
+      while (i < missing.length && batch.length < 20 && size + missing[i].length < 4000) { size += missing[i].length; batch.push(missing[i++]); }
+      if (!batch.length) batch.push(missing[i++]);
+      const job = askBackground({ type: "translateMany", texts: batch, target }).then((r) => r.results);
+      batch.forEach((t, n) => {
+        const key = target + "|" + t;
+        const p = job.then((results) => results[n] || { translated: "", detected: null });
+        p.catch(() => analysis.delete(key));
+        analysis.set(key, p);
+      });
+    }
+    return Promise.all(texts.map((t) => analysis.get(target + "|" + t)));
+  }
+
+  // ---------- Conversation language ----------
+  const lastDetected = new Map(); // chatKey -> language (shown in the menu)
+
+  // Each of the last 12 received messages votes for its language; longer and more
+  // recent messages weigh more, so a short "ok" or an old message does not decide it.
   async function conversationLanguage() {
     const key = chatKey();
     if (key && pinnedLanguages[key]) return { language: pinnedLanguages[key], source: "pinned" };
-    const texts = receivedTexts();
-    if (!texts.length) return { language: settings.fallbackLanguage, source: "fallback" };
-    const sample = texts.join("\n").slice(-1500);
-    const fingerprint = sample.length + ":" + sample.slice(-80);
-    const cached = detectedByChat.get(key);
-    if (cached && cached.fingerprint === fingerprint) return { language: cached.language, source: "detected" };
-    const r = await askBackground({ type: "detect", text: sample });
-    const language = r.detected || settings.fallbackLanguage;
-    detectedByChat.set(key, { language, fingerprint });
-    return { language, source: "detected" };
+    const msgs = receivedMessages(12);
+    if (!msgs.length) return { language: settings.fallbackLanguage, source: "fallback" };
+    const results = await analyze(msgs.map((m) => m.text), settings.myLanguage || "en");
+    const votes = {};
+    results.forEach((r, i) => {
+      if (!r || !r.detected || r.detected === "und") return;
+      const lang = r.detected.toLowerCase();
+      const letters = (msgs[i].text.match(/\p{L}/gu) || []).length;
+      const weight = Math.min(letters, 120) * (1 + i / msgs.length);
+      votes[lang] = (votes[lang] || 0) + weight;
+    });
+    const best = Object.entries(votes).sort((a, b) => b[1] - a[1])[0];
+    const language = best ? best[0] : settings.fallbackLanguage;
+    if (key) lastDetected.set(key, language);
+    return { language, source: best ? "detected" : "fallback" };
   }
 
   // ---------- Translation ----------
@@ -315,11 +407,9 @@
   }, true);
 
   // ---------- Translations of received messages ----------
-  // Shows, inside each of the last 15 received bubbles, the translation into your language.
+  // Shows, inside each of the last 15 received bubbles, the translation into my language.
   const INCOMING_LIMIT = 15;
-  const incomingCache = new Map(); // "lang|text" -> { translated, detected } | { same: true } | Promise
   let incomingTimer = null;
-  let incomingPaused = false; // set after an error (e.g. rate limit) until the chat changes
 
   function incomingOn() {
     if (!isActiveHere()) return false;
@@ -334,53 +424,90 @@
 
   function scheduleIncoming() {
     clearTimeout(incomingTimer);
-    incomingTimer = setTimeout(translateIncoming, 500);
+    incomingTimer = setTimeout(translateIncoming, 400);
+  }
+
+  function shownBox(textEl) {
+    const n = textEl.nextElementSibling;
+    return n && n.classList.contains("sf-incoming") ? n : null;
   }
 
   async function translateIncoming() {
     if (!incomingOn()) { clearIncoming(); return; }
-    if (incomingPaused) return;
+    if (Date.now() < pausedUntil) return;
     const target = settings.myLanguage || "en";
-    const messages = Array.from(document.querySelectorAll(site.incoming)).slice(-INCOMING_LIMIT);
-    for (const m of messages) {
-      const t = messageTextElement(m);
-      if (!t) continue;
-      const text = messageTextOf(t);
-      if (!text || !/\p{L}{2,}/u.test(text) || ownTexts.has(text)) continue;
-      const shown = t.nextElementSibling && t.nextElementSibling.classList.contains("sf-incoming") ? t.nextElementSibling : null;
-      if (shown && shown.dataset.source === text) continue;
-      if (shown) shown.remove();
-      const key = target + "|" + text;
-      let entry = incomingCache.get(key);
-      if (!entry) {
-        entry = askBackground({ type: "translate", text, target })
-          .then((r) => (r.detected && sfSameLanguage(r.detected, target)) || normalize(r.text) === text
-            ? { same: true } : { translated: r.text, detected: r.detected });
-        incomingCache.set(key, entry);
-      }
-      let result;
-      try {
-        result = await entry;
-      } catch (e) {
-        incomingCache.delete(key);
-        incomingPaused = true;
-        toast("Could not translate received messages: " + e.message);
-        return;
-      }
-      incomingCache.set(key, result);
-      if (result.same || !document.contains(t)) continue;
-      if (t.nextElementSibling && t.nextElementSibling.classList.contains("sf-incoming")) continue;
+    const msgs = receivedMessages(INCOMING_LIMIT).filter((m) => {
+      const box = shownBox(m.textEl);
+      if (box && box.dataset.source === m.text && box.dataset.target === target) return false;
+      if (box) box.remove();
+      return true;
+    });
+    if (!msgs.length) return;
+    let results;
+    try {
+      results = await analyze(msgs.map((m) => m.text), target);
+      analysisError = null;
+    } catch (e) {
+      analysisError = e.message;
+      pausedUntil = Date.now() + 60000; // try again in a minute
+      toast("Could not translate received messages: " + e.message);
+      return;
+    }
+    msgs.forEach((m, i) => {
+      const r = results[i];
+      if (!r || !r.translated || !document.contains(m.textEl) || shownBox(m.textEl)) return;
+      if ((r.detected && sfSameLanguage(r.detected, target)) || normalize(r.translated) === m.text) return;
       const box = document.createElement("div");
       box.className = "sf-incoming";
-      box.dataset.source = text;
-      box.innerHTML = `<span class="sf-incoming-label">${escapeHtml(sfLanguageName(result.detected) || "Translated")} → ${escapeHtml(sfLanguageName(target))}</span>`;
+      box.dataset.source = m.text;
+      box.dataset.target = target;
+      box.innerHTML = `<span class="sf-incoming-label">${escapeHtml(sfLanguageName(r.detected) || "Translated")} → ${escapeHtml(sfLanguageName(target))}</span>`;
       const body = document.createElement("div");
       body.className = "sf-incoming-text";
-      body.textContent = result.translated;
+      body.textContent = r.translated;
       box.appendChild(body);
-      t.insertAdjacentElement("afterend", box);
-    }
+      m.textEl.insertAdjacentElement("afterend", box);
+    });
   }
+
+  // ---------- Diagnostics (counts only, never message text) ----------
+  function diagnostics() {
+    const count = (sel) => { try { return document.querySelectorAll(sel).length; } catch (_) { return -1; } };
+    const msgs = collectMessages();
+    return {
+      extension: chrome.runtime.getManifest().version,
+      site: site.name,
+      url: location.origin + location.pathname.replace(/\d+/g, "N"),
+      enabled: settings.enabled !== false,
+      activeInChat: isActiveHere(),
+      chatTitleFound: !!chatKey(),
+      inputFound: !!inputBox(),
+      composerFound: !!composer(),
+      buttonShown: !!document.querySelector(".sf-wrap"),
+      messagesWithText: msgs.length,
+      receivedMessages: msgs.filter((m) => m.incoming).length,
+      translationsShown: count(".sf-incoming"),
+      myLanguage: settings.myLanguage,
+      translateIncoming: incomingOn(),
+      detectedLanguage: lastDetected.get(chatKey()) || null,
+      lastError: analysisError,
+      dom: site === SITES.whatsapp ? {
+        main: count("#main"), rows: count('#main [role="row"]'), convMsg: count('#main [data-testid^="conv-msg-"]'),
+        dataId: count("#main [data-id]"), dataIdOld: count('#main [data-id^="false_"], #main [data-id^="true_"]'),
+        messageIn: count("#main .message-in"), messageOut: count("#main .message-out"),
+        selectableText: count("#main span.selectable-text"), testidSelectable: count('#main [data-testid="selectable-text"]'),
+        prePlain: count("#main [data-pre-plain-text]"), headerTitle: count('#main [data-testid="conversation-info-header-chat-title"]'),
+        tailIn: count('#main [data-icon="tail-in"]'), tailOut: count('#main [data-icon="tail-out"]')
+      } : {
+        incoming: count(site.incoming), text: count(site.messageText)
+      }
+    };
+  }
+
+  chrome.runtime.onMessage.addListener((msg, _sender, respond) => {
+    if (msg && msg.type === "diagnostics") { respond(diagnostics()); return false; }
+    return false;
+  });
 
   // ---------- UI ----------
   const ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12.87 15.07l-2.54-2.51.03-.03A17.52 17.52 0 0014.07 6H17V4h-7V2H8v2H1v2h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11.76-2.04zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2l-4.5-12zm-2.62 7l1.62-4.33L19.12 17h-3.24z"/></svg>';
@@ -491,8 +618,8 @@
     menu.className = "sf-menu";
     const pinned = key && pinnedLanguages[key];
     const off = !!(key && disabledChats[key]);
-    const detected = detectedByChat.get(key);
-    const options = [["", "Automatic" + (detected ? ` (detected: ${sfLanguageName(detected.language)})` : "")]].concat(SF_LANGUAGES);
+    const detected = lastDetected.get(key);
+    const options = [["", "Automatic" + (detected ? ` (detected: ${sfLanguageName(detected)})` : "")]].concat(SF_LANGUAGES);
     menu.innerHTML =
       (key ? `<button type="button" data-toggle="1" class="sf-menu-toggle">${off ? "Turn on translator in this chat" : "Turn off translator in this chat"}</button>` +
         (off ? "" : `<button type="button" data-auto="1" class="sf-menu-toggle sf-check${autoOnEnter() ? " sf-checked" : ""}">Auto-translate on Enter</button>` +
@@ -590,7 +717,8 @@
       scheduled = false;
       ensureButton();
       const k = chatKey();
-      if (k !== currentChat) { currentChat = k; last = null; incomingPaused = false; closeMenu(); refreshButton(); }
+      if (k !== currentChat) { currentChat = k; last = null; pausedUntil = 0; closeMenu(); }
+      refreshButton(); // re-check the chat language: cheap, results are cached per message
       scheduleIncoming();
     }, 250);
   }).observe(document.body, { childList: true, subtree: true });

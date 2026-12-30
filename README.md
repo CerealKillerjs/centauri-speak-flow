@@ -59,10 +59,22 @@ It works the same in Edge (`edge://extensions`) and other Chromium-based browser
 
 ## How the language is detected
 
-The extension reads the last 12 messages **received** in the open chat and asks the translation service which
-language they are in. The result is cached and only checked again when new messages arrive. Discord does not mark
-which messages are yours, so the extension skips any text it wrote itself. If what you typed is already in the
-target language, it is left untouched.
+Each of the last 12 messages **received** in the open chat is sent (in a single batch request) to the translation
+service, which returns its translation into your language and the language it was written in. Every message then
+votes for its language; longer and more recent messages weigh more, so a short "ok" or an old message does not
+decide it. The same results are used for the translations shown under received messages, so detection costs no
+extra requests, and each text is analysed only once per page load. The language is checked again whenever the chat
+changes or new messages arrive. If what you typed is already in the target language, it is left untouched.
+
+Discord does not mark which messages are yours, so the extension skips any text it wrote itself. On WhatsApp,
+your own messages are recognised from the page (old and Dec 2026 layouts, and as a last resort by bubble position).
+
+## Troubleshooting
+
+If the button appears but the language or the received-message translations look wrong, open the chat, click the
+extension icon and press **Copy diagnostics**. The report lists how many page elements the extension finds
+(messages, received messages, chat title, translations shown, last error). It never includes message text. Open an
+issue with it, or paste it to whoever maintains your copy.
 
 ## Privacy
 

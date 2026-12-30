@@ -19,6 +19,8 @@
   .chats li { display: flex; justify-content: space-between; gap: 6px; padding: 3px 0; }
   .chats li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chats button { border: 0; background: none; color: #d93025; cursor: pointer; font: inherit; }
+  .diag { margin-top: 6px; padding: 6px 10px; border: 1px solid #d1d7db; border-radius: 6px; background: #f7f8fa; cursor: pointer; font: inherit; }
+  #diagOut { margin: 6px 0 0; max-height: 160px; overflow: auto; font-size: 11px; background: #f7f8fa; padding: 6px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; }
   #saved { color: #008069; font-size: 12px; height: 16px; margin-top: 8px; }
 </style>
 </head>
@@ -72,6 +74,13 @@
     <strong>Chats with their own settings</strong>
     <p class="help">Pinned language, translator off, auto-translate on Enter or received-message translation. Change them by right-clicking the button in the chat.</p>
     <ul id="list"></ul>
+  </div>
+
+  <div class="chats">
+    <strong>Troubleshooting</strong>
+    <p class="help">Open the chat that misbehaves, then copy a report of what the extension finds on the page. It only counts page elements; it never copies message text.</p>
+    <button type="button" id="diag" class="diag">Copy diagnostics</button>
+    <pre id="diagOut" hidden></pre>
   </div>
 
   <div id="saved"></div>
