@@ -47,6 +47,11 @@ html.night .sf-button, html.theme-dark .sf-button, body.dark .sf-button { color:
 /* Per-site tweaks */
 html.sf-site-telegram .sf-button { color: var(--secondary-text-color, #707579); }
 html.sf-site-telegram .sf-button:hover { color: var(--primary-color, #3390ec); }
+html.sf-site-telegram .sf-wrap { align-self: flex-end; margin: 0 6px 0 4px; }
+html.sf-site-telegram .sf-button { width: 54px; height: 54px; background: var(--surface-color, var(--color-background, #fff)); box-shadow: 0 1px 2px rgba(16,35,47,.15); }
+html.sf-site-telegram .sf-button:hover { background: var(--surface-color, var(--color-background, #fff)); }
+html.sf-site-telegram .sf-badge { right: 4px; bottom: 6px; background: var(--primary-color, #3390ec); }
+html.sf-site-telegram .sf-badge.sf-pinned { background: #7c5cff; }
 html.sf-site-discord .sf-button { width: 32px; height: 32px; color: var(--interactive-normal, #b5bac1); }
 html.sf-site-discord .sf-button:hover { color: var(--interactive-hover, #dbdee1); background: transparent; }
 html.sf-site-discord .sf-badge { bottom: -2px; right: -4px; background: #23a55a; }

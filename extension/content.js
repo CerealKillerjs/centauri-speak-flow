@@ -35,12 +35,15 @@
     telegram: {
       // Covers both clients: web.telegram.org/k/ and web.telegram.org/a/
       name: "Telegram",
-      composer: ".chat-input-container, .chat-input, #message-compose, .Composer",
+      composer: ".chat-input, .Composer",
       input: '.chat-input .input-message-input[contenteditable="true"]:not(.i-fake), #editable-message-text',
       title: ".chat-info .peer-title, .MiddleHeader .fullName, .MiddleHeader .title h3",
       incoming: ".bubbles .bubble.is-in, .messages-container .Message:not(.own)",
       messageText: ".translatable-message, .message, .text-content",
-      send: [".chat-input .btn-send", ".Composer button.send", "#message-compose button.send"]
+      send: [".chat-input .btn-send", ".Composer button.send", "#message-compose button.send"],
+      // The attach and emoji buttons sit on top of the message field, so the button goes
+      // outside it, right before the round send button.
+      anchor: [".chat-input .btn-send-container", ".Composer > .send", ".Composer > button.main-button"]
     },
     discord: {
       name: "Discord",
@@ -329,7 +332,8 @@
     if (!root || !el) return;
     if (root.querySelector(".sf-wrap")) return;
     const wrap = createButton();
-    const point = insertionPoint(el, root);
+    const anchor = (site.anchor || []).map((s) => root.querySelector(s)).find(Boolean);
+    const point = anchor ? { parent: anchor.parentElement, before: anchor } : insertionPoint(el, root);
     if (point) {
       point.parent.insertBefore(wrap, point.before);
     } else {
