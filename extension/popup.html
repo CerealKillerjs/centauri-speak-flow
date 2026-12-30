@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Centauri Speak Flow</title>
+<style>
+  body { width: 300px; margin: 0; padding: 16px; font: 13px/1.4 system-ui, sans-serif; color: #111b21; }
+  h1 { font-size: 15px; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
+  h1 img { width: 22px; height: 22px; }
+  label { display: block; margin: 10px 0 4px; font-weight: 600; }
+  select, input[type=password] { width: 100%; box-sizing: border-box; padding: 6px; border: 1px solid #d1d7db; border-radius: 6px; font: inherit; }
+  .row { display: flex; gap: 8px; align-items: flex-start; margin-top: 14px; }
+  .row input { margin-top: 3px; }
+  .row label { margin: 0; }
+  .switch { margin: 0 0 6px; padding-bottom: 10px; border-bottom: 1px solid #e9edef; }
+  .help { color: #667781; font-size: 12px; margin: 2px 0 0; }
+  .chats { margin-top: 14px; border-top: 1px solid #e9edef; padding-top: 10px; }
+  .chats ul { list-style: none; padding: 0; margin: 6px 0 0; max-height: 120px; overflow-y: auto; }
+  .chats li { display: flex; justify-content: space-between; gap: 6px; padding: 3px 0; }
+  .chats li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chats button { border: 0; background: none; color: #d93025; cursor: pointer; font: inherit; }
+  #saved { color: #008069; font-size: 12px; height: 16px; margin-top: 8px; }
+</style>
+</head>
+<body>
+  <h1><img src="icons/icon48.png" alt="">Centauri Speak Flow</h1>
+
+  <div class="row switch">
+    <input type="checkbox" id="enabled">
+    <div>
+      <label for="enabled">Translator on</label>
+      <p class="help">Turn it off to remove the button from WhatsApp, Telegram and Discord. For a single chat, right-click the button.</p>
+    </div>
+  </div>
+
+  <label for="fallbackLanguage">Language when no messages were received yet</label>
+  <select id="fallbackLanguage"></select>
+  <p class="help">Each chat's language is detected from the latest messages sent to you.</p>
+
+  <div class="row">
+    <input type="checkbox" id="translateOnEnter">
+    <div>
+      <label for="translateOnEnter">Translate automatically on Enter</label>
+      <p class="help">Translates and sends in one step. Otherwise use the button or Alt+T and review before sending.</p>
+    </div>
+  </div>
+
+  <label for="provider">Translation service</label>
+  <select id="provider">
+    <option value="google">Google Translate (free, no key)</option>
+    <option value="deepl">DeepL (API key)</option>
+  </select>
+  <div id="deeplBlock" hidden>
+    <label for="deeplKey">DeepL API key</label>
+    <input type="password" id="deeplKey" placeholder="xxxxxxxx-xxxx-…:fx" autocomplete="off">
+    <p class="help">The free key (ends in :fx) gives 500,000 characters per month. Languages DeepL lacks are translated with Google.</p>
+  </div>
+
+  <div class="chats">
+    <strong>Chats with their own settings</strong>
+    <p class="help">Pinned language or translator off. Change them by right-clicking the button in the chat.</p>
+    <ul id="list"></ul>
+  </div>
+
+  <div id="saved"></div>
+  <script src="languages.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

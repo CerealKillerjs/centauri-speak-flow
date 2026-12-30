@@ -1,0 +1,53 @@
+/* Centauri Speak Flow: button, menu and toast injected into the chat page. */
+.sf-wrap { display: flex; align-items: center; justify-content: center; flex: none; padding: 0 2px; }
+.sf-wrap.sf-floating { position: absolute; right: 64px; top: -44px; z-index: 5; }
+.sf-button {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; border: 0; border-radius: 50%; background: transparent;
+  color: #54656f; cursor: pointer; transition: background .15s, color .15s, opacity .15s;
+}
+.sf-floating .sf-button { background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+.sf-button:hover { background: rgba(127,127,127,.15); color: #00a884; }
+.sf-badge {
+  position: absolute; right: 0; bottom: 2px; min-width: 16px; padding: 0 3px; height: 13px;
+  border-radius: 7px; background: #00a884; color: #fff; font: 700 9px/13px system-ui, sans-serif; letter-spacing: .02em;
+}
+.sf-badge:empty { display: none; }
+.sf-badge.sf-pinned { background: #7c5cff; }
+.sf-button.sf-off { opacity: .45; }
+.sf-button.sf-off .sf-badge { background: #8696a0; }
+.sf-button.sf-busy svg { animation: sf-pulse .9s ease-in-out infinite; }
+@keyframes sf-pulse { 50% { opacity: .3; } }
+
+.sf-menu {
+  position: fixed; z-index: 2147483000; width: 250px; max-height: 380px; overflow-y: auto; padding: 6px 0;
+  background: #fff; color: #111b21; border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.25);
+  font: 14px/1.3 system-ui, sans-serif;
+}
+.sf-menu-title { padding: 6px 14px 8px; font-size: 12px; color: #667781; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-menu hr { border: 0; border-top: 1px solid rgba(127,127,127,.25); margin: 4px 0; }
+.sf-menu button { display: block; width: 100%; padding: 7px 14px; border: 0; background: none; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.sf-menu button:hover { background: rgba(127,127,127,.12); }
+.sf-menu button.sf-active { font-weight: 700; color: #008069; }
+.sf-menu button.sf-menu-toggle { font-weight: 600; }
+
+.sf-toast {
+  position: fixed; z-index: 2147483000; transform: translate(-50%, -100%); display: flex; gap: 12px; align-items: center;
+  padding: 8px 14px; border-radius: 8px; background: #111b21; color: #fff; font: 13px/1.3 system-ui, sans-serif;
+  box-shadow: 0 4px 14px rgba(0,0,0,.3); opacity: 0; pointer-events: none; transition: opacity .2s; max-width: 80vw;
+}
+.sf-toast.sf-visible { opacity: 1; pointer-events: auto; }
+.sf-toast button { border: 0; background: none; color: #53bdeb; font: 600 13px system-ui, sans-serif; cursor: pointer; padding: 0; }
+
+/* Dark themes */
+html[data-theme="dark"] .sf-menu, body.dark .sf-menu, html.night .sf-menu, html.theme-dark .sf-menu,
+html.sf-site-discord .sf-menu { background: #2b2d31; color: #dbdee1; }
+html.night .sf-button, html.theme-dark .sf-button, body.dark .sf-button { color: #aebac1; }
+
+/* Per-site tweaks */
+html.sf-site-telegram .sf-button { color: var(--secondary-text-color, #707579); }
+html.sf-site-telegram .sf-button:hover { color: var(--primary-color, #3390ec); }
+html.sf-site-discord .sf-button { width: 32px; height: 32px; color: var(--interactive-normal, #b5bac1); }
+html.sf-site-discord .sf-button:hover { color: var(--interactive-hover, #dbdee1); background: transparent; }
+html.sf-site-discord .sf-badge { bottom: -2px; right: -4px; background: #23a55a; }
+html.sf-site-discord .sf-badge.sf-pinned { background: #7c5cff; }
