@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Centauri Speak Flow",
   "short_name": "Speak Flow",
-  "version": "1.4.1",
-  "description": "Translates what you type into the language of the conversation, and received messages into yours, on WhatsApp Web, Telegram Web and Discord.",
+  "version": "1.5.0",
+  "description": "Translates what you write into the language of the conversation, and chat messages into yours, on WhatsApp Web, Telegram Web, Discord and Gmail.",
   "permissions": ["storage"],
   "host_permissions": [
     "https://translate.googleapis.com/*",
@@ -13,7 +13,7 @@
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     {
-      "matches": ["https://web.whatsapp.com/*", "https://web.telegram.org/*", "https://discord.com/*"],
+      "matches": ["https://web.whatsapp.com/*", "https://web.telegram.org/*", "https://discord.com/*", "https://mail.google.com/*"],
       "js": ["languages.js", "content.js"],
       "css": ["content.css"],
       "run_at": "document_idle"

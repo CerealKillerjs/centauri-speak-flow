@@ -39,7 +39,7 @@ function renderChats(pinnedLanguages, disabledChats, autoChats, incomingChats) {
     const parts = [];
     if (disabledChats[chat]) parts.push("off");
     if (pinnedLanguages[chat]) parts.push(sfLanguageName(pinnedLanguages[chat]));
-    if (typeof incomingChats[chat] === "boolean") parts.push(incomingChats[chat] ? "translate received" : "no received translation");
+    if (typeof incomingChats[chat] === "boolean") parts.push(incomingChats[chat] ? "translate messages" : "no message translation");
     if (typeof autoChats[chat] === "boolean") parts.push(autoChats[chat] ? "auto on Enter" : "no auto on Enter");
     label.textContent = `${chat} · ${parts.join(", ")}`;
     label.title = label.textContent;

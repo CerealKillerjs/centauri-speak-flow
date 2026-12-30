@@ -72,3 +72,10 @@ html.sf-site-discord .sf-incoming-text { opacity: 1; }
 html.sf-site-discord .sf-incoming-label { color: var(--text-muted, #949ba4); opacity: 1; }
 /* Light Discord theme: the variables above switch automatically; this covers older builds without them */
 html.sf-site-discord.theme-light .sf-incoming, html.sf-site-discord .theme-light .sf-incoming { color: var(--text-default, var(--text-normal, #313338)); }
+
+/* Gmail: button in the compose toolbar, next to Send */
+td.sf-gmail-cell { padding: 0 4px 0 8px; vertical-align: middle; }
+html.sf-site-gmail .sf-button { width: 36px; height: 36px; color: #444746; }
+html.sf-site-gmail .sf-button:hover { color: #0b57d0; background: rgba(68,71,70,.08); }
+html.sf-site-gmail .sf-badge { background: #0b57d0; }
+html.sf-site-gmail .sf-badge.sf-pinned { background: #7c5cff; }

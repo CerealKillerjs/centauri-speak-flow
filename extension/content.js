@@ -13,7 +13,7 @@
   };
   let settings = { ...DEFAULT_SETTINGS };
   let disabledChats = {}; // chats where the translator is off: { chatKey: true }
-  let incomingChats = {}; // per-chat override of "translate received messages": { chatKey: true | false }
+  let incomingChats = {}; // per-chat override of "translate messages": { chatKey: true | false }
   let autoChats = {}; // per-chat override of "translate on Enter": { chatKey: true | false }
   let pinnedLanguages = {}; // language chosen by hand per chat: { chatKey: "fr" }
   let last = null; // { original, translated } to support undo
@@ -44,6 +44,7 @@
       input: '.chat-input .input-message-input[contenteditable="true"]:not(.i-fake), #editable-message-text',
       title: ".chat-info .peer-title, .MiddleHeader .fullName, .MiddleHeader .title h3",
       incoming: ".bubbles .bubble.is-in, .messages-container .Message:not(.own)",
+      outgoing: ".bubbles .bubble.is-out, .messages-container .Message.own",
       messageText: ".translatable-message, .text-content, .message",
       quote: ".reply, .EmbeddedMessage",
       send: [".chat-input .btn-send", ".Composer button.send", "#message-compose button.send"],
@@ -65,9 +66,25 @@
       send: [] // Discord sends with Enter
     }
   };
+  SITES.gmail = {
+    name: "Gmail",
+    gmail: true,
+    // Gmail's compose body has kept these attributes for years; aria-labels are localised, so they are not used.
+    body: '[g_editable="true"][contenteditable="true"], div.editable[contenteditable="true"][role="textbox"]',
+    toolbarRow: "tr.btC", // bottom bar of a compose window (Send, formatting, attach…)
+    sendCell: "td.gU.Up",
+    subject: 'input[name="subjectbox"]',
+    recipients: '[data-hovercard-id*="@"], span[email]',
+    threadSubject: "h2.hP",
+    threadMessages: "div.a3s", // bodies of the messages shown in a conversation
+    // Parts of the body that are never translated
+    keep: '.gmail_signature, [data-smartmail="gmail_signature"], .gmail_quote, blockquote, .gmail_extra, .yj6qo, .ajR, .sf-incoming',
+    send: []
+  };
   const host = location.hostname;
   const site = host.endsWith("whatsapp.com") ? SITES.whatsapp
     : host.endsWith("telegram.org") ? SITES.telegram
+    : host === "mail.google.com" ? SITES.gmail
     : SITES.discord;
   document.documentElement.classList.add("sf-site-" + site.name.toLowerCase());
   const ownTexts = new Set(); // texts written by us, never treated as "received"
@@ -155,15 +172,20 @@
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const normalize = (s) => (s || "").replace(/\s+/g, " ").trim();
 
-  function inputBox() { return document.querySelector(site.input); }
+  function inputBox() {
+    if (site.gmail) return activeCompose && document.contains(activeCompose) ? activeCompose.querySelector(site.body) : null;
+    return document.querySelector(site.input);
+  }
 
   function composer() {
+    if (site.gmail) return activeCompose;
     const el = inputBox();
     return (el && el.closest(site.composer)) || document.querySelector(site.composer);
   }
 
   // Readable chat id, also used as storage key: "Telegram · Pierre".
   function chatKey() {
+    if (site.gmail) return gmailKey(activeCompose);
     let name = "";
     if (site.titleFromDocument) {
       name = document.title.replace(/^\(\d+\)\s*/, "").split("|").map((x) => x.trim())
@@ -258,8 +280,13 @@
 
   // Messages of the open chat, oldest first: [{ el, textEl, text, incoming }]
   function collectMessages() {
-    const rows = site.collect ? site.collect()
-      : Array.from(document.querySelectorAll(site.incoming)).map((el) => ({ el, incoming: true }));
+    if (site.gmail) return [];
+    let rows;
+    if (site.collect) rows = site.collect();
+    else if (site.outgoing) {
+      const inc = new Set(document.querySelectorAll(site.incoming));
+      rows = Array.from(document.querySelectorAll(site.incoming + ", " + site.outgoing)).map((el) => ({ el, incoming: inc.has(el) }));
+    } else rows = Array.from(document.querySelectorAll(site.incoming)).map((el) => ({ el, incoming: true }));
     const out = [];
     for (const r of rows) {
       const textEl = messageTextElement(r.el);
@@ -306,6 +333,7 @@
   // Each of the last 12 received messages votes for its language; longer and more
   // recent messages weigh more, so a short "ok" or an old message does not decide it.
   async function conversationLanguage() {
+    if (site.gmail) return gmailLanguage(activeCompose);
     const key = chatKey();
     if (key && pinnedLanguages[key]) return { language: pinnedLanguages[key], source: "pinned" };
     const msgs = receivedMessages(12);
@@ -364,6 +392,7 @@
   }
 
   async function undo() {
+    if (site.gmail) { gmailUndo(); return; }
     const el = inputBox();
     if (!el || !last) return;
     if (normalize(textOf(el)) !== normalize(last.translated)) { last = null; return; }
@@ -388,6 +417,14 @@
 
   // Enter: translate and send (when enabled in settings). Alt+T: translate.
   document.addEventListener("keydown", async (ev) => {
+    if (site.gmail) {
+      const body = ev.target && ev.target.closest && ev.target.closest(site.body);
+      if (!body || !(ev.altKey && !ev.ctrlKey && !ev.metaKey && (ev.key === "t" || ev.key === "T" || ev.code === "KeyT"))) return;
+      ev.preventDefault(); ev.stopPropagation();
+      const root = gmailRoot(body);
+      if (root && root._sfWrap) { activate(root._sfWrap); if (isActiveHere()) gmailTranslate(root); }
+      return;
+    }
     const el = inputBox();
     if (!el || !el.contains(ev.target) || !isActiveHere()) return;
     if (ev.altKey && !ev.ctrlKey && !ev.metaKey && (ev.key === "t" || ev.key === "T" || ev.code === "KeyT")) {
@@ -406,8 +443,9 @@
     if (ok) { last = null; pressSend(); }
   }, true);
 
-  // ---------- Translations of received messages ----------
-  // Shows, inside each of the last 15 received bubbles, the translation into my language.
+  // ---------- Translations of chat messages ----------
+  // Shows, inside each of the last 15 bubbles (received and your own), the translation into my
+  // language, so the whole conversation can be followed. Only received messages decide the chat language.
   const INCOMING_LIMIT = 15;
   let incomingTimer = null;
 
@@ -433,10 +471,11 @@
   }
 
   async function translateIncoming() {
+    if (site.gmail) return;
     if (!incomingOn()) { clearIncoming(); return; }
     if (Date.now() < pausedUntil) return;
     const target = settings.myLanguage || "en";
-    const msgs = receivedMessages(INCOMING_LIMIT).filter((m) => {
+    const msgs = collectMessages().slice(-INCOMING_LIMIT).filter((m) => {
       const box = shownBox(m.textEl);
       if (box && box.dataset.source === m.text && box.dataset.target === target) return false;
       if (box) box.remove();
@@ -450,7 +489,7 @@
     } catch (e) {
       analysisError = e.message;
       pausedUntil = Date.now() + 60000; // try again in a minute
-      toast("Could not translate received messages: " + e.message);
+      toast("Could not translate the chat messages: " + e.message);
       return;
     }
     msgs.forEach((m, i) => {
@@ -468,6 +507,191 @@
       box.appendChild(body);
       m.textEl.insertAdjacentElement("afterend", box);
     });
+  }
+
+  // ---------- Gmail ----------
+  // A button in the bottom bar of every compose window (new message, reply, forward).
+  // Translates the body keeping formatting, signature and quoted text, and the subject of new emails.
+  let activeCompose = null;
+  let gmailSignature = "";
+  const gmailUndoState = new WeakMap(); // compose root -> { html, subject }
+
+  function gmailRoot(body) {
+    let el = body;
+    for (let i = 0; el && i < 30; i++, el = el.parentElement) {
+      if (el.querySelector && el.querySelector(site.toolbarRow) && el.contains(body)) return el;
+    }
+    return body.parentElement;
+  }
+
+  function gmailEnsureButtons() {
+    for (const body of document.querySelectorAll(site.body)) {
+      const root = gmailRoot(body);
+      if (!root || (root._sfWrap && root.contains(root._sfWrap))) continue;
+      const wrap = createButton();
+      wrap._sfRoot = root;
+      root._sfWrap = wrap;
+      wrap.classList.add("sf-gmail");
+      const row = root.querySelector(site.toolbarRow);
+      const sendCell = row && row.querySelector(site.sendCell);
+      if (row) {
+        const td = document.createElement("td");
+        td.className = "sf-gmail-cell";
+        td.appendChild(wrap);
+        if (sendCell && sendCell.nextSibling) row.insertBefore(td, sendCell.nextSibling); else row.appendChild(td);
+      } else {
+        wrap.classList.add("sf-floating");
+        if (getComputedStyle(root).position === "static") root.style.position = "relative";
+        root.appendChild(wrap);
+      }
+      body.addEventListener("focus", () => activate(wrap));
+    }
+    refreshButton();
+  }
+
+  function gmailIsReply(root) {
+    const subject = root && root.querySelector(site.subject);
+    const visible = subject && subject.offsetParent !== null;
+    return !visible || /^(re|fwd?|rv|tr|aw|wg|r):/i.test((subject.value || "").trim());
+  }
+
+  function gmailRecipient(root) {
+    const chip = root && root.querySelector(site.recipients);
+    if (!chip) return "";
+    return (chip.getAttribute("data-hovercard-id") || chip.getAttribute("email") || "").trim().toLowerCase();
+  }
+
+  // Storage key: the thread subject for replies, the first recipient for new emails.
+  function gmailKey(root) {
+    if (!root) return "";
+    const thread = document.querySelector(site.threadSubject);
+    if (gmailIsReply(root) && thread && thread.textContent.trim()) return "Gmail · " + thread.textContent.trim();
+    const to = gmailRecipient(root);
+    return to ? "Gmail · " + to : "";
+  }
+
+  // Texts of the emails received in the open conversation (outside any compose window).
+  function gmailThreadTexts(root) {
+    const out = [];
+    for (const m of document.querySelectorAll(site.threadMessages)) {
+      if (root && root.contains(m)) continue;
+      const clone = m.cloneNode(true);
+      clone.querySelectorAll(site.keep).forEach((n) => n.remove());
+      const t = normalize(clone.innerText || clone.textContent).slice(0, 1500);
+      if (/\p{L}{3,}/u.test(t)) out.push(t);
+    }
+    return out.slice(-3);
+  }
+
+  async function gmailLanguage(root) {
+    const key = gmailKey(root);
+    if (key && pinnedLanguages[key]) return { language: pinnedLanguages[key], source: "pinned" };
+    const texts = gmailIsReply(root) ? gmailThreadTexts(root) : [];
+    if (!texts.length) return { language: settings.fallbackLanguage, source: "fallback" };
+    const results = await analyze(texts, settings.myLanguage || "en");
+    const votes = {};
+    results.forEach((r, i) => {
+      if (r && r.detected && r.detected !== "und") votes[r.detected] = (votes[r.detected] || 0) + (1 + i) * Math.min(texts[i].length, 500);
+    });
+    const best = Object.entries(votes).sort((a, b) => b[1] - a[1])[0];
+    const language = best ? best[0] : settings.fallbackLanguage;
+    if (key) lastDetected.set(key, language);
+    return { language, source: best ? "detected" : "fallback" };
+  }
+
+  async function gmailRefreshBadges() {
+    const keepButton = button, keepBadge = badge, keepCompose = activeCompose;
+    for (const wrap of document.querySelectorAll(".sf-wrap.sf-gmail")) {
+      if (!wrap._sfRoot || !document.contains(wrap._sfRoot)) continue;
+      activate(wrap);
+      const key = chatKey();
+      if (key && disabledChats[key]) { updateBadge(""); continue; }
+      try { const { language } = await gmailLanguage(wrap._sfRoot); activate(wrap); updateBadge(language); } catch (_) { updateBadge(""); }
+    }
+    button = keepButton; badge = keepBadge; activeCompose = keepCompose;
+  }
+
+  // Pieces of the body to translate. A block made only of text and line breaks is translated
+  // as a whole (better quality); anything with inline formatting is translated text node by
+  // text node, so bold, links and colours stay exactly where they were.
+  function gmailUnits(body) {
+    const units = [];
+    const plainBlock = (el) => /^(DIV|P|LI|H[1-6])$/.test(el.tagName) && el.childNodes.length &&
+      Array.from(el.childNodes).every((n) => n.nodeType === 3 || (n.nodeType === 1 && n.tagName === "BR"));
+    const walk = (el) => {
+      for (const n of Array.from(el.childNodes)) {
+        if (n.nodeType === 3) { if (/\p{L}/u.test(n.data)) units.push({ node: n, text: n.data }); continue; }
+        if (n.nodeType !== 1 || n.matches(site.keep) || n.isContentEditable === false) continue;
+        if (plainBlock(n)) {
+          const text = Array.from(n.childNodes).map((x) => (x.nodeType === 3 ? x.data : "\n")).join("").replace(/\n$/, "");
+          if (/\p{L}/u.test(text)) units.push({ block: n, text, trailingBr: n.lastChild && n.lastChild.nodeName === "BR" });
+          continue;
+        }
+        walk(n);
+      }
+    };
+    walk(body);
+    return units;
+  }
+
+  async function gmailTranslate(root) {
+    if (!root || busy) return;
+    const body = root.querySelector(site.body);
+    if (!body) return;
+    const units = gmailUnits(body);
+    const subject = root.querySelector(site.subject);
+    const translateSubject = subject && !gmailIsReply(root) && /\p{L}/u.test(subject.value || "");
+    if (!units.length && !translateSubject) { toast("Type something to translate."); return; }
+    busy = true; setBusy(true);
+    try {
+      const { language } = await gmailLanguage(root);
+      updateBadge(language);
+      const texts = units.map((u) => u.text.trim());
+      if (translateSubject) texts.push(subject.value.trim());
+      const results = await askBackground({ type: "translateMany", texts, target: language }).then((r) => r.results);
+      const detected = (results.find((r) => r && r.detected) || {}).detected;
+      if (detected && sfSameLanguage(detected, language) && results.every((r, i) => !r || normalize(r.translated) === normalize(texts[i]))) {
+        toast(`Already in ${sfLanguageName(language)}.`);
+        return;
+      }
+      gmailUndoState.set(root, { html: body.innerHTML, subject: subject ? subject.value : null });
+      units.forEach((u, i) => {
+        const r = results[i];
+        if (!r || !r.translated) return;
+        const lead = u.text.match(/^\s*/)[0], trail = u.text.match(/\s*$/)[0];
+        if (u.node) { u.node.data = lead + r.translated + trail; return; }
+        const frag = document.createDocumentFragment();
+        r.translated.split("\n").forEach((line, k) => {
+          if (k) frag.appendChild(document.createElement("br"));
+          frag.appendChild(document.createTextNode(line));
+        });
+        if (u.trailingBr) frag.appendChild(document.createElement("br"));
+        u.block.replaceChildren(frag);
+      });
+      if (translateSubject && results[units.length] && results[units.length].translated) {
+        subject.value = results[units.length].translated;
+        subject.dispatchEvent(new Event("input", { bubbles: true }));
+        subject.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      body.dispatchEvent(new Event("input", { bubbles: true }));
+      toast(`Translated from ${sfLanguageName(detected)} to ${sfLanguageName(language)}.`, true);
+    } catch (e) {
+      toast("Translation failed: " + e.message);
+    } finally {
+      busy = false; setBusy(false);
+    }
+  }
+
+  function gmailUndo() {
+    const root = activeCompose;
+    const state = root && gmailUndoState.get(root);
+    if (!state) return;
+    const body = root.querySelector(site.body);
+    if (body) { body.innerHTML = state.html; body.dispatchEvent(new Event("input", { bubbles: true })); }
+    const subject = root.querySelector(site.subject);
+    if (subject && state.subject !== null) { subject.value = state.subject; subject.dispatchEvent(new Event("input", { bubbles: true })); }
+    gmailUndoState.delete(root);
+    hideToast();
   }
 
   // ---------- Diagnostics (counts only, never message text) ----------
@@ -491,7 +715,11 @@
       translateIncoming: incomingOn(),
       detectedLanguage: lastDetected.get(chatKey()) || null,
       lastError: analysisError,
-      dom: site === SITES.whatsapp ? {
+      dom: site.gmail ? {
+        bodies: count(site.body), toolbarRows: count(site.toolbarRow), sendCells: count(site.sendCell),
+        subjects: count(site.subject), recipients: count(site.recipients), threadMessages: count(site.threadMessages),
+        threadSubject: count(site.threadSubject), buttons: count(".sf-wrap")
+      } : site === SITES.whatsapp ? {
         main: count("#main"), rows: count('#main [role="row"]'), convMsg: count('#main [data-testid^="conv-msg-"]'),
         dataId: count("#main [data-id]"), dataIdOld: count('#main [data-id^="false_"], #main [data-id^="true_"]'),
         messageIn: count("#main .message-in"), messageOut: count("#main .message-out"),
@@ -524,10 +752,11 @@
     button.addEventListener("click", (e) => {
       e.preventDefault(); e.stopPropagation();
       closeMenu();
-      if (!isActiveHere()) { toast("Translator is off in this chat. Right-click to turn it on."); return; }
-      translateInput();
+      activate(wrap);
+      if (!isActiveHere()) { toast(`Translator is off ${site.gmail ? "for this conversation" : "in this chat"}. Right-click to turn it on.`); return; }
+      if (site.gmail) gmailTranslate(activeCompose); else translateInput();
     });
-    button.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); toggleMenu(); });
+    button.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); activate(wrap); toggleMenu(); });
     return wrap;
   }
 
@@ -548,12 +777,20 @@
     return null;
   }
 
+  // Several buttons can exist (one per Gmail compose window): the one in use becomes "active".
+  function activate(wrap) {
+    button = wrap.querySelector(".sf-button");
+    badge = wrap.querySelector(".sf-badge");
+    if (site.gmail) activeCompose = wrap._sfRoot || null;
+  }
+
   function ensureButton() {
     if (settings.enabled === false) {
       document.querySelectorAll(".sf-wrap").forEach((n) => n.remove());
       closeMenu(); hideToast();
       return;
     }
+    if (site.gmail) { gmailEnsureButtons(); return; }
     const root = composer();
     const el = inputBox();
     if (!root || !el) return;
@@ -594,6 +831,7 @@
 
   let refreshTimer = null;
   function refreshButton() {
+    if (site.gmail) { clearTimeout(refreshTimer); refreshTimer = setTimeout(gmailRefreshBadges, 400); return; }
     if (!button || !document.contains(button)) return;
     clearTimeout(refreshTimer);
     refreshTimer = setTimeout(async () => {
@@ -621,11 +859,12 @@
     const detected = lastDetected.get(key);
     const options = [["", "Automatic" + (detected ? ` (detected: ${sfLanguageName(detected)})` : "")]].concat(SF_LANGUAGES);
     menu.innerHTML =
-      (key ? `<button type="button" data-toggle="1" class="sf-menu-toggle">${off ? "Turn on translator in this chat" : "Turn off translator in this chat"}</button>` +
-        (off ? "" : `<button type="button" data-auto="1" class="sf-menu-toggle sf-check${autoOnEnter() ? " sf-checked" : ""}">Auto-translate on Enter</button>` +
-          `<button type="button" data-incoming="1" class="sf-menu-toggle sf-check${incomingOn() ? " sf-checked" : ""}">Translate received messages</button>`) +
+      (key ? `<button type="button" data-toggle="1" class="sf-menu-toggle">${off ? `Turn on translator ${site.gmail ? "for this conversation" : "in this chat"}` : `Turn off translator ${site.gmail ? "for this conversation" : "in this chat"}`}</button>` +
+        (off || site.gmail ? "" : `<button type="button" data-auto="1" class="sf-menu-toggle sf-check${autoOnEnter() ? " sf-checked" : ""}">Auto-translate on Enter</button>` +
+          `<button type="button" data-incoming="1" class="sf-menu-toggle sf-check${incomingOn() ? " sf-checked" : ""}">Translate messages</button>`) +
         "<hr>" : "") +
       `<div class="sf-menu-title">Language for ${key ? "“" + escapeHtml(chatName()) + "”" : "this chat"}</div>` +
+      (site.gmail && !key ? '<div class="sf-menu-title">Add a recipient to remember the language per contact</div>' : "") +
       options.map(([c, n]) => `<button type="button" data-lang="${c}" class="${(pinned || "") === c ? "sf-active" : ""}">${escapeHtml(n)}</button>`).join("");
     menu.addEventListener("mousedown", (e) => e.preventDefault());
     menu.addEventListener("click", (e) => {
@@ -716,6 +955,14 @@
     setTimeout(() => {
       scheduled = false;
       ensureButton();
+      if (site.gmail) {
+        // Gmail changes its page constantly: only re-check languages when a compose window,
+        // its recipient or the open conversation changed.
+        const sig = Array.from(document.querySelectorAll(".sf-wrap.sf-gmail"))
+          .map((w) => gmailKey(w._sfRoot)).join("|") + "#" + document.querySelectorAll(site.threadMessages).length;
+        if (sig !== gmailSignature) { gmailSignature = sig; refreshButton(); }
+        return;
+      }
       const k = chatKey();
       if (k !== currentChat) { currentChat = k; last = null; pausedUntil = 0; closeMenu(); }
       refreshButton(); // re-check the chat language: cheap, results are cached per message
