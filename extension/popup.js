@@ -21,10 +21,10 @@ function showSaved() {
   setTimeout(() => ($("saved").textContent = ""), 1200);
 }
 
-function renderChats(pinnedLanguages, disabledChats) {
+function renderChats(pinnedLanguages, disabledChats, autoChats) {
   const ul = $("list");
   ul.textContent = "";
-  const chats = Array.from(new Set([...Object.keys(pinnedLanguages), ...Object.keys(disabledChats)]));
+  const chats = Array.from(new Set([...Object.keys(pinnedLanguages), ...Object.keys(disabledChats), ...Object.keys(autoChats)]));
   if (!chats.length) { ul.innerHTML = '<li class="help">None</li>'; return; }
   for (const chat of chats) {
     const li = document.createElement("li");
@@ -32,14 +32,15 @@ function renderChats(pinnedLanguages, disabledChats) {
     const parts = [];
     if (disabledChats[chat]) parts.push("off");
     if (pinnedLanguages[chat]) parts.push(sfLanguageName(pinnedLanguages[chat]));
+    if (typeof autoChats[chat] === "boolean") parts.push(autoChats[chat] ? "auto on Enter" : "no auto on Enter");
     label.textContent = `${chat} · ${parts.join(", ")}`;
     label.title = label.textContent;
     const remove = document.createElement("button");
     remove.textContent = "Remove";
     remove.addEventListener("click", () => {
-      const p = { ...pinnedLanguages }, d = { ...disabledChats };
-      delete p[chat]; delete d[chat];
-      chrome.storage.local.set({ pinnedLanguages: p, disabledChats: d }, () => renderChats(p, d));
+      const p = { ...pinnedLanguages }, d = { ...disabledChats }, a = { ...autoChats };
+      delete p[chat]; delete d[chat]; delete a[chat];
+      chrome.storage.local.set({ pinnedLanguages: p, disabledChats: d, autoChats: a }, () => renderChats(p, d, a));
     });
     li.append(label, remove);
     ul.append(li);
@@ -53,8 +54,8 @@ chrome.storage.sync.get(DEFAULTS, (s) => {
   provider.value = s.provider;
   deeplBlock.hidden = s.provider !== "deepl";
 });
-chrome.storage.local.get({ pinnedLanguages: {}, disabledChats: {}, deeplKey: "" }, (l) => {
-  renderChats(l.pinnedLanguages || {}, l.disabledChats || {});
+chrome.storage.local.get({ pinnedLanguages: {}, disabledChats: {}, autoChats: {}, deeplKey: "" }, (l) => {
+  renderChats(l.pinnedLanguages || {}, l.disabledChats || {}, l.autoChats || {});
   deeplKey.value = l.deeplKey;
 });
 

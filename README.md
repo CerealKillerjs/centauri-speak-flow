@@ -31,16 +31,18 @@ It works the same in Edge (`edge://extensions`) and other Chromium-based browser
 ## Usage
 
 - **Click the button** or press **Alt+T** to translate what you typed. A notice with **Undo** lets you go back to your original text.
-- **The badge on the button** (FR, EN, DE…) is the language the current chat will be translated to. Green means detected, purple means pinned by hand, grey "OFF" means the translator is off in that chat.
+- **The badge on the button** (FR, EN, DE…) is the language the current chat will be translated to. Green means detected, purple means pinned by hand, grey "OFF" means the translator is off in that chat. An orange dot means Enter translates before sending.
 - **Right-click the button** to:
   - pin a language for that chat (useful in groups or with contacts who write in several languages); "Automatic" goes back to detection;
   - turn the translator off (or back on) for that chat only.
+  - turn **Auto-translate on Enter** on or off for that chat only, overriding the global setting. When it is on,
+    an orange dot shows on the button.
 - **The extension icon** in the Chrome toolbar opens the settings:
   - *Translator on*: master switch. When off, the button disappears and nothing is translated, neither with Alt+T nor on Enter.
   - *Language when no messages were received yet*: used for new chats (English by default).
   - *Translate automatically on Enter*: translates and sends in one step, without review. Off by default.
   - *Translation service*: Google Translate (free, no key) or DeepL (your own API key, better quality).
-  - The list of chats with a pinned language or with the translator off, so you can reset them.
+  - The list of chats with their own settings (pinned language, translator off, auto-translate on Enter), so you can reset them.
 
 <img src="docs/settings.png" width="300" alt="Extension settings">
 

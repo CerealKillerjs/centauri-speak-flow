@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Centauri Speak Flow",
   "short_name": "Speak Flow",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Adds a translate button to WhatsApp Web, Telegram Web and Discord that translates what you type into the language of the conversation.",
   "permissions": ["storage"],
   "host_permissions": [

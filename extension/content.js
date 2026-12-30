@@ -11,6 +11,7 @@
   };
   let settings = { ...DEFAULT_SETTINGS };
   let disabledChats = {}; // chats where the translator is off: { chatKey: true }
+  let autoChats = {}; // per-chat override of "translate on Enter": { chatKey: true | false }
   let pinnedLanguages = {}; // language chosen by hand per chat: { chatKey: "fr" }
   const detectedByChat = new Map(); // chatKey -> { language, fingerprint }
   let last = null; // { original, translated } to support undo
@@ -67,7 +68,8 @@
 
   // ---------- Settings ----------
   chrome.storage.sync.get(DEFAULT_SETTINGS, (r) => { settings = { ...DEFAULT_SETTINGS, ...r }; ensureButton(); });
-  chrome.storage.local.get({ pinnedLanguages: {}, disabledChats: {} }, (r) => {
+  chrome.storage.local.get({ pinnedLanguages: {}, disabledChats: {}, autoChats: {} }, (r) => {
+    autoChats = r.autoChats || {};
     pinnedLanguages = r.pinnedLanguages || {};
     disabledChats = r.disabledChats || {};
     refreshButton();
@@ -75,6 +77,7 @@
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "sync") for (const k in changes) settings[k] = changes[k].newValue;
     if (area === "local" && changes.pinnedLanguages) pinnedLanguages = changes.pinnedLanguages.newValue || {};
+    if (area === "local" && changes.autoChats) autoChats = changes.autoChats.newValue || {};
     if (area === "local" && changes.disabledChats) disabledChats = changes.disabledChats.newValue || {};
     ensureButton();
     refreshButton();
@@ -123,6 +126,13 @@
   function isActiveHere() {
     const k = chatKey();
     return settings.enabled !== false && !(k && disabledChats[k]);
+  }
+
+  // Whether Enter translates before sending in the current chat.
+  function autoOnEnter() {
+    const k = chatKey();
+    if (k && typeof autoChats[k] === "boolean") return autoChats[k];
+    return !!settings.translateOnEnter;
   }
 
   // Turns editor content into plain text, keeping emojis (<img alt>) and line breaks.
@@ -271,7 +281,7 @@
       translateInput();
       return;
     }
-    if (bypassInterceptor || !settings.translateOnEnter) return;
+    if (bypassInterceptor || !autoOnEnter()) return;
     if (ev.key !== "Enter" || ev.shiftKey || ev.ctrlKey || ev.altKey || ev.metaKey || ev.isComposing) return;
     if (!normalize(textOf(el))) return;
     // If the text is the translation we just made, let it go through unchanged.
@@ -357,8 +367,11 @@
     }
     badge.textContent = language ? String(language).split("-")[0].toUpperCase() : "";
     badge.classList.toggle("sf-pinned", !!(key && pinnedLanguages[key]));
+    const auto = autoOnEnter();
+    button.classList.toggle("sf-auto", auto);
     button.title = `Translate to ${sfLanguageName(language) || "the chat language"} (Alt+T)` +
       (key && pinnedLanguages[key] ? " · language pinned for this chat" : "") +
+      (auto ? "\nAuto-translate on Enter is on" : "") +
       "\nRight-click: choose language or turn off";
   }
 
@@ -391,7 +404,9 @@
     const detected = detectedByChat.get(key);
     const options = [["", "Automatic" + (detected ? ` (detected: ${sfLanguageName(detected.language)})` : "")]].concat(SF_LANGUAGES);
     menu.innerHTML =
-      (key ? `<button type="button" data-toggle="1" class="sf-menu-toggle">${off ? "Turn on translator in this chat" : "Turn off translator in this chat"}</button><hr>` : "") +
+      (key ? `<button type="button" data-toggle="1" class="sf-menu-toggle">${off ? "Turn on translator in this chat" : "Turn off translator in this chat"}</button>` +
+        (off ? "" : `<button type="button" data-auto="1" class="sf-menu-toggle sf-check${autoOnEnter() ? " sf-checked" : ""}">Auto-translate on Enter</button>`) +
+        "<hr>" : "") +
       `<div class="sf-menu-title">Language for ${key ? "“" + escapeHtml(chatName()) + "”" : "this chat"}</div>` +
       options.map(([c, n]) => `<button type="button" data-lang="${c}" class="${(pinned || "") === c ? "sf-active" : ""}">${escapeHtml(n)}</button>`).join("");
     menu.addEventListener("mousedown", (e) => e.preventDefault());
@@ -403,6 +418,18 @@
         chrome.storage.local.set({ disabledChats: next });
         closeMenu();
         refreshButton();
+        return;
+      }
+      if (e.target.closest("button[data-auto]")) {
+        const next = { ...autoChats };
+        const value = !autoOnEnter();
+        // Store only when it differs from the global setting, so the global switch keeps working.
+        if (value === !!settings.translateOnEnter) delete next[key]; else next[key] = value;
+        autoChats = next;
+        chrome.storage.local.set({ autoChats: next });
+        closeMenu();
+        refreshButton();
+        toast(value ? "Auto-translate on Enter is on in this chat." : "Auto-translate on Enter is off in this chat.");
         return;
       }
       const b = e.target.closest("button[data-lang]");
