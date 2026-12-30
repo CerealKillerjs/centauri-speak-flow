@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Centauri Speak Flow",
   "short_name": "Speak Flow",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Translates what you type into the language of the conversation, and received messages into yours, on WhatsApp Web, Telegram Web and Discord.",
   "permissions": ["storage"],
   "host_permissions": [

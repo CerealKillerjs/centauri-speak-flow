@@ -67,4 +67,8 @@ html.sf-site-discord .sf-badge.sf-pinned { background: #7c5cff; }
 .sf-incoming-label { display: block; font-size: 11px; font-weight: 600; opacity: .65; margin-bottom: 1px; }
 .sf-incoming-text { font-style: italic; opacity: .9; }
 html.sf-site-telegram .sf-incoming { border-left-color: var(--primary-color, #3390ec); }
-html.sf-site-discord .sf-incoming { border-left-color: #5865f2; }
+html.sf-site-discord .sf-incoming { border-left-color: #5865f2; color: var(--text-default, var(--text-normal, #dbdee1)); }
+html.sf-site-discord .sf-incoming-text { opacity: 1; }
+html.sf-site-discord .sf-incoming-label { color: var(--text-muted, #949ba4); opacity: 1; }
+/* Light Discord theme: the variables above switch automatically; this covers older builds without them */
+html.sf-site-discord.theme-light .sf-incoming, html.sf-site-discord .theme-light .sf-incoming { color: var(--text-default, var(--text-normal, #313338)); }
