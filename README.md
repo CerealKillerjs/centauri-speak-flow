@@ -1,6 +1,7 @@
 # Centauri Speak Flow
 
-[![Version](https://img.shields.io/github/manifest-json/v/CerealKillerjs/centauri-speak-flow?filename=extension%2Fmanifest.json&label=version)](extension/manifest.json)
+[![Version](https://img.shields.io/github/v/release/CerealKillerjs/centauri-speak-flow?label=version)](https://github.com/CerealKillerjs/centauri-speak-flow/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/CerealKillerjs/centauri-speak-flow/total)](https://github.com/CerealKillerjs/centauri-speak-flow/releases)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
 ![Chrome and Edge](https://img.shields.io/badge/Chrome%20%7C%20Edge-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white)
 [![Contributions welcome](https://img.shields.io/badge/contributions-welcome-brightgreen)](#contributing)
@@ -45,9 +46,9 @@ It translates between the languages offered by Google Translate, or by DeepL if 
 
 ### Chrome and Edge
 
-1. Download this repository (**Code → Download ZIP**) and unzip it in a folder you will keep.
+1. Download the `.zip` file from the [latest release](https://github.com/CerealKillerjs/centauri-speak-flow/releases/latest) and unzip it in a folder you will keep.
 2. Open `chrome://extensions` (in Edge, `edge://extensions`) and turn on **Developer mode**.
-3. Click **Load unpacked** and select the `extension` folder, the one that contains `manifest.json`.
+3. Click **Load unpacked** and select the unzipped folder, the one that contains `manifest.json`.
 4. Reload WhatsApp Web, Telegram Web, Discord or Gmail. The button appears next to the message box.
 
 It works the same in Brave, Opera, Vivaldi and other Chromium-based browsers. Firefox is not supported.
@@ -63,7 +64,7 @@ The Discord desktop app is not a browser, so extensions don't run there: open Di
 
 ### Updates
 
-The extension is not on the Chrome Web Store yet, so it doesn't update by itself. Download the repository again, replace the files in your folder, and click the reload button of the extension in `chrome://extensions`. Your settings are kept.
+The extension is not on the Chrome Web Store yet, so it doesn't update by itself. Watch the repository's releases (**Watch → Custom → Releases**) to be told when there is a new version. Download its `.zip`, replace the files in your folder, and click the reload button of the extension in `chrome://extensions`. Your settings are kept.
 
 ## Use
 
@@ -130,7 +131,7 @@ There is nothing to build: the extension is plain JavaScript with no dependencie
 git clone https://github.com/CerealKillerjs/centauri-speak-flow.git
 ```
 
-Then load the `extension` folder as in [Install](#install). After changing a file, click the reload button of the extension in `chrome://extensions` and reload the page.
+Then load the `extension` folder as in [Install](#install), instead of the release folder. After changing a file, click the reload button of the extension in `chrome://extensions` and reload the page.
 
 | File | Contents |
 |---|---|
